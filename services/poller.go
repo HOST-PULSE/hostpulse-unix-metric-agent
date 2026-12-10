@@ -66,7 +66,7 @@ func sendMetrics(url string, payload MetricsPayload) {
 		return
 	}
 
-	req, err := http.NewRequest("POST", url + 'api/v1/metrics/', bytes.NewBuffer(jsonData))
+	req, err := http.NewRequest("POST", url + "api/v1/metrics/", bytes.NewBuffer(jsonData))
 	if err != nil {
 		fmt.Printf(" [❌ METRICS ERROR] Ошибка создания запроса: %v\n", err)
 		return
