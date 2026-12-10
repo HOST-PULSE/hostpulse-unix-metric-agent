@@ -22,10 +22,10 @@ type MetricsPayload struct {
 func getAgentType() string {
 	// Если на бэкенде жёстко зашит "metrics_agent_linux", можно вернуть его,
 	// либо разделять по ОС для статистики:
-	if runtime.GOOS == "freebsd" {
-		return "metrics_agent_freebsd"
-	}
-	return "metrics_agent_linux"
+	//if runtime.GOOS == "freebsd" {
+	//	return "metrics_agent_freebsd"
+	//}
+	return "metrics_agent_unix"
 }
 
 // StartMetricsPoller запускает периодический опрос CPU, RAM и диска
