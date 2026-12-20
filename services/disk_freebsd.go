@@ -1,18 +1,20 @@
+//go:build freebsd
+
 package services
 
-import "syscall"
+import (
+	"fmt"
+	"syscall"
+)
 
-func GetDiskUsage() float64 {
+func GetDiskUsage() (float64, error) {
 	var stat syscall.Statfs_t
 	if err := syscall.Statfs("/", &stat); err != nil {
-		return 0.0
+		return 0, err
 	}
-
-	allBlocks := float64(stat.Blocks)
-	availBlocks := float64(stat.Bavail)
-
-	if allBlocks == 0 {
-		return 0.0
+	if stat.Blocks == 0 {
+		return 0, fmt.Errorf("/ has zero total blocks")
 	}
-	return ((allBlocks - availBlocks) / allBlocks) * 100.0
+	// Bavail accounts for blocks reserved for root, matching df.
+	return clampPercent(float64(stat.Blocks-uint64(stat.Bavail)) / float64(stat.Blocks) * 100), nil
 }

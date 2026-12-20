@@ -1,0 +1,48 @@
+#!/bin/sh
+# PROVIDE: hostpulse_metric
+# REQUIRE: DAEMON NETWORKING
+# KEYWORD: shutdown
+
+. /etc/rc.subr
+
+name="hostpulse_metric"
+rcvar="${name}_enable"
+
+load_rc_config "$name"
+: "${hostpulse_metric_enable:=NO}"
+
+pidfile="/var/run/${name}.pid"
+command="/usr/sbin/daemon"
+command_args="-r -P ${pidfile} -s info -T hostpulse_metric -u hostpulse /usr/local/bin/unix-metric-agent"
+start_precmd="hostpulse_metric_prestart"
+
+hostpulse_metric_prestart()
+{
+	[ -r /etc/hostpulse/metric.env ] || return 0
+	while IFS= read -r _hostpulse_env_line || [ -n "$_hostpulse_env_line" ]; do
+		case "$_hostpulse_env_line" in
+		HOSTPULSE_METRICS_URL=*)
+			HOSTPULSE_METRICS_URL=${_hostpulse_env_line#*=}
+			export HOSTPULSE_METRICS_URL
+			;;
+		HOSTPULSE_TOKEN=*)
+			HOSTPULSE_TOKEN=${_hostpulse_env_line#*=}
+			export HOSTPULSE_TOKEN
+			;;
+		HOSTPULSE_SECRET=*)
+			HOSTPULSE_SECRET=${_hostpulse_env_line#*=}
+			export HOSTPULSE_SECRET
+			;;
+		HOSTPULSE_LOGS_ENABLE=*)
+			HOSTPULSE_LOGS_ENABLE=${_hostpulse_env_line#*=}
+			export HOSTPULSE_LOGS_ENABLE
+			;;
+		HOSTPULSE_READY_FILE=*)
+			HOSTPULSE_READY_FILE=${_hostpulse_env_line#*=}
+			export HOSTPULSE_READY_FILE
+			;;
+		esac
+	done < /etc/hostpulse/metric.env
+}
+
+run_rc_command "$1"

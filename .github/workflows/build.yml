@@ -3,7 +3,7 @@ name: Build and Release Unix Metric Agent
 on:
   push:
     tags:
-      - 'v*' # Сборка запускается автоматически при создании тега версии (например, v1.0.0)
+      - 'v*'
 
 permissions:
   contents: write
@@ -18,27 +18,33 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version-file: go.mod
 
-      - name: Install dependencies
-        run: |
-          go mod tidy
-          go mod download
+      - name: Test
+        run: go test ./...
 
-      - name: Build Linux amd64
+      - name: Build release binaries
         run: |
+          set -euo pipefail
           mkdir -p dist
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o dist/unix-metric-agent-linux-amd64 .
-
-      - name: Build FreeBSD amd64
-        run: |
-          mkdir -p dist
-          CGO_ENABLED=0 GOOS=freebsd GOARCH=amd64 go build -ldflags="-s -w" -o dist/unix-metric-agent-freebsd-amd64 .
-
-      - name: Build Linux arm64
-        run: |
-          mkdir -p dist
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o dist/unix-metric-agent-linux-arm64 .
+          for target in linux/amd64 linux/arm64 freebsd/amd64 freebsd/arm64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build \
+              -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" \
+              -o "dist/unix-metric-agent-${os}-${arch}" .
+          done
+          cp install.sh dist/install.sh
+          cp packaging/linux/hostpulse-metric.service dist/hostpulse-metric.service
+          cp packaging/freebsd/rc.d/hostpulse_metric dist/hostpulse_metric
+          (cd dist && sha256sum \
+            unix-metric-agent-linux-amd64 \
+            unix-metric-agent-linux-arm64 \
+            unix-metric-agent-freebsd-amd64 \
+            unix-metric-agent-freebsd-arm64 \
+            install.sh \
+            hostpulse-metric.service \
+            hostpulse_metric > checksums.txt)
 
       - name: Create GitHub Release
         uses: ncipollo/release-action@v1

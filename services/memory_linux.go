@@ -1,36 +1,13 @@
+//go:build linux
+
 package services
 
-import (
-	"bufio"
-	"os"
-	"strconv"
-	"strings"
-)
+import "os"
 
-func GetMemoryUsage() float64 {
-	file, err := os.Open("/proc/meminfo")
+func GetMemoryUsage() (float64, error) {
+	body, err := os.ReadFile("/proc/meminfo")
 	if err != nil {
-		return 0.0
+		return 0, err
 	}
-	defer file.Close()
-
-	var memTotal, memAvailable float64
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		fields := strings.Fields(scanner.Text())
-		if len(fields) < 2 {
-			continue
-		}
-		switch fields[0] {
-		case "MemTotal:":
-			memTotal, _ = strconv.ParseFloat(fields[1], 64)
-		case "MemAvailable:":
-			memAvailable, _ = strconv.ParseFloat(fields[1], 64)
-		}
-	}
-
-	if memTotal == 0 {
-		return 0.0
-	}
-	return ((memTotal - memAvailable) / memTotal) * 100.0
+	return memoryPercentFromMeminfo(string(body))
 }

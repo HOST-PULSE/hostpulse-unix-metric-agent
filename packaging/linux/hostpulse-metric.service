@@ -1,0 +1,20 @@
+[Unit]
+Description=HostPulse Unix System Metrics Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hostpulse
+StateDirectory=hostpulse-metric
+EnvironmentFile=/etc/hostpulse/metric.env
+ExecStart=/usr/local/bin/unix-metric-agent
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

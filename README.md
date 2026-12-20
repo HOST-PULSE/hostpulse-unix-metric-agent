@@ -24,7 +24,7 @@
 1. **Загрузка процессора (`cpu_usage`)**:
     * Точный расчет утилизации процессорного времени в процентах по дельте тиков ядра (`user`, `nice`, `system`, `irq`, `idle`).
 2. **Оперативная память (`ram_usage`)**:
-    * Реальный процент занятой памяти с корректным учетом кэша и буферов (`MemAvailable` в Linux и сумма `Free + Inactive + Cache` во FreeBSD).
+    * Реальный процент занятой памяти с корректным учетом кэша и буферов (`MemAvailable` в Linux и сумма `Free + Inactive + Laundry` во FreeBSD; на старых версиях — `v_cache_count`).
 3. **Дисковое пространство (`disk_usage`)**:
     * Процент заполнения корневого раздела (`/`) через системный вызов `statfs` с учетом зарезервированных системных блоков (`Bavail`).
 
@@ -33,7 +33,7 @@
 Агент устанавливается в систему одной командой. Скрипт инсталляции сам определит ОС и архитектуру процессора (amd64/arm64), скачает нужный бинарник, создаст конфигурацию в `/etc/hostpulse/metric.env` и запустит службу в автозагрузке.
 
 ```bash
-curl -sSL https://githubusercontent.com | sudo HOSTPULSE_METRICS_URL="{url}" HOSTPULSE_TOKEN="{token}" HOSTPULSE_LOGS_ENABLE="false" bash
+curl -fsSL https://github.com/HOST-PULSE/hostpulse-unix-metric-agent/releases/latest/download/install.sh | sudo HOSTPULSE_METRICS_URL="{url}" HOSTPULSE_TOKEN="{token}" HOSTPULSE_LOGS_ENABLE="false" sh
 ```
 
 **Требования к запуску**: права **root** (необходимы для регистрации системного демона в `systemd` или `rc.d` и записи конфигурации в `/etc/hostpulse/`).
@@ -44,6 +44,7 @@ curl -sSL https://githubusercontent.com | sudo HOSTPULSE_METRICS_URL="{url}" HOS
 * `HOSTPULSE_TOKEN` — Уникальный токен авторизации хоста, сгенерированный в панели управления HostPulse.
 * `HOSTPULSE_SECRET` — *(Опционально)* Секретный ключ авторизации для будущих удаленных команд.
 * `HOSTPULSE_LOGS_ENABLE` — Включение записи логов в `/var/log/hostpulse/agent_metric.log` (`"true"` по умолчанию или `"false"` для вывода только в системный журнал).
+* `HOSTPULSE_READY_FILE` — Необязательный путь маркера первого успешного POST; установщик задаёт его сам.
 
 ---
 
@@ -63,7 +64,7 @@ A lightweight, native system telemetry agent designed for monitoring core server
 1. **CPU Utilization (`cpu_usage`)**:
     * Accurate CPU load percentage calculated over kernel tick deltas (`user`, `nice`, `system`, `irq`, `idle`).
 2. **Memory Usage (`ram_usage`)**:
-    * Real memory utilization percentage properly accounting for reclaimable cache and buffers (`MemAvailable` on Linux and `Free + Inactive + Cache` on FreeBSD).
+    * Real memory utilization percentage properly accounting for reclaimable cache and buffers (`MemAvailable` on Linux and `Free + Inactive + Laundry` on FreeBSD; older versions use `v_cache_count`).
 3. **Disk Space (`disk_usage`)**:
     * Root filesystem (`/`) usage percentage via `statfs` accounting for reserved root blocks (`Bavail`).
 
@@ -72,7 +73,7 @@ A lightweight, native system telemetry agent designed for monitoring core server
 Deploy the agent with a single terminal command. The installer automatically detects the OS and CPU architecture (amd64/arm64), downloads the matching binary, configures `/etc/hostpulse/metric.env`, and enables the background service.
 
 ```bash
-curl -sSL https://githubusercontent.com | sudo HOSTPULSE_METRICS_URL="{url}" HOSTPULSE_TOKEN="{token}" HOSTPULSE_LOGS_ENABLE="false" bash
+curl -fsSL https://github.com/HOST-PULSE/hostpulse-unix-metric-agent/releases/latest/download/install.sh | sudo HOSTPULSE_METRICS_URL="{url}" HOSTPULSE_TOKEN="{token}" HOSTPULSE_LOGS_ENABLE="false" sh
 ```
 
 **Execution requirement**: **root** privileges (required to register the daemon in `systemd` or `rc.d` and write configuration files under `/etc/hostpulse/`).
@@ -83,6 +84,7 @@ curl -sSL https://githubusercontent.com | sudo HOSTPULSE_METRICS_URL="{url}" HOS
 * `HOSTPULSE_TOKEN` — Unique host authentication token generated in the HostPulse control panel.
 * `HOSTPULSE_SECRET` — *(Optional)* Secret key for future remote command authentication.
 * `HOSTPULSE_LOGS_ENABLE` — Enables file logging to `/var/log/hostpulse/agent_metric.log` (`"true"` by default, or `"false"` for stdout/journald only).
+* `HOSTPULSE_READY_FILE` — Optional first-successful-POST marker path; the installer sets it automatically.
 
 ---
 
@@ -106,7 +108,7 @@ Linux (Ubuntu, Debian, CentOS, Rocky және т.б. x86_64 / ARM64 архите
 ### 🛠 Жылдам іске қосу
 
 ```bash
-curl -sSL https://githubusercontent.com | sudo HOSTPULSE_METRICS_URL="{url}" HOSTPULSE_TOKEN="{token}" HOSTPULSE_LOGS_ENABLE="false" bash
+curl -fsSL https://github.com/HOST-PULSE/hostpulse-unix-metric-agent/releases/latest/download/install.sh | sudo HOSTPULSE_METRICS_URL="{url}" HOSTPULSE_TOKEN="{token}" HOSTPULSE_LOGS_ENABLE="false" sh
 ```
 
 **Іске қосу талабы**: жүйелік қызметті тіркеу үшін **root** құқықтары қажет.
@@ -117,3 +119,4 @@ curl -sSL https://githubusercontent.com | sudo HOSTPULSE_METRICS_URL="{url}" HOS
 * `HOSTPULSE_TOKEN` — HostPulse басқару панелінде жасалған сервердің бірегей авторизация токені.
 * `HOSTPULSE_SECRET` — *(Қосымша)* Болашақ қашықтан басқару командаларына арналған құпия кілт.
 * `HOSTPULSE_LOGS_ENABLE` — Логтарды `/var/log/hostpulse/agent_metric.log` файлына жазуды қосу (әдепкі бойынша `"true"`).
+* `HOSTPULSE_READY_FILE` — Бірінші сәтті POST үшін қосымша маркер жолы; орнатушы оны өзі орнатады.
