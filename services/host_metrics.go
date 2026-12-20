@@ -1,6 +1,7 @@
 package services
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math"
 	"sort"
@@ -47,8 +48,21 @@ var pseudoFilesystems = map[string]bool{
 	"securityfs": true, "sysfs": true, "tmpfs": true, "tracefs": true,
 }
 
+var networkFilesystems = map[string]bool{
+	"9p": true, "afs": true, "ceph": true, "cifs": true, "davfs": true,
+	"davfs2": true, "glusterfs": true, "nfs": true, "nfs4": true,
+	"prlfs": true, "smb3": true, "smbfs": true, "sshfs": true, "vboxsf": true,
+}
+
 func isPseudoFilesystem(fstype string) bool {
 	return pseudoFilesystems[strings.ToLower(fstype)]
+}
+
+func shouldSkipFilesystem(fstype string) bool {
+	normalized := strings.ToLower(fstype)
+	return pseudoFilesystems[normalized] ||
+		networkFilesystems[normalized] ||
+		strings.HasPrefix(normalized, "fuse.")
 }
 
 func unescapeMountField(value string) string {
@@ -77,7 +91,7 @@ func parseLinuxMounts(data string) []mountEntry {
 		device := unescapeMountField(fields[0])
 		mountpoint := unescapeMountField(fields[1])
 		fstype := fields[2]
-		if isPseudoFilesystem(fstype) || seen[mountpoint] {
+		if shouldSkipFilesystem(fstype) || seen[mountpoint] {
 			continue
 		}
 		seen[mountpoint] = true
@@ -155,6 +169,24 @@ func parseLoadAvg(value string) (float64, float64, float64, error) {
 		parsed[i] = number
 	}
 	return parsed[0], parsed[1], parsed[2], nil
+}
+
+func decodeFreeBSDLoadAvg(raw []byte) (float64, float64, float64, error) {
+	// FreeBSD vm.loadavg is struct loadavg:
+	//   fixpt_t ldavg[3]; long fscale;
+	// On 64-bit targets (amd64/arm64) this is 24 bytes: 3 * uint32,
+	// 4 padding bytes, then uint64 fscale. FSHIFT is 11 (fscale is usually 2048).
+	if len(raw) != 24 {
+		return 0, 0, 0, fmt.Errorf("unexpected vm.loadavg size: %d, want 24", len(raw))
+	}
+	scale := binary.LittleEndian.Uint64(raw[16:24])
+	if scale == 0 {
+		return 0, 0, 0, fmt.Errorf("vm.loadavg fscale is zero")
+	}
+	one := float64(binary.LittleEndian.Uint32(raw[0:4])) / float64(scale)
+	five := float64(binary.LittleEndian.Uint32(raw[4:8])) / float64(scale)
+	fifteen := float64(binary.LittleEndian.Uint32(raw[8:12])) / float64(scale)
+	return one, five, fifteen, nil
 }
 
 func parseUptimeSeconds(value string) (int64, error) {

@@ -1,6 +1,7 @@
 package services
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"testing"
 )
@@ -10,6 +11,8 @@ func TestParseLinuxMountsUnescapesAndSkipsPseudoFilesystems(t *testing.T) {
 		"proc /proc proc rw,nosuid,nodev 0 0\n" +
 		"/dev/disk/by-label/My\\040Disk /mnt/back\\040up xfs ro,noatime 0 0\n" +
 		"tmpfs /run tmpfs rw 0 0\n" +
+		"server:/export /mnt/nfs nfs4 rw 0 0\n" +
+		"sshfs /mnt/ssh fuse.sshfs rw 0 0\n" +
 		"zroot/ROOT/default /var zfs rw 0 0\n"
 
 	got := parseLinuxMounts(data)
@@ -61,18 +64,37 @@ func TestDiskUsageFromStatOmitsInodesForZeroInodeFilesystem(t *testing.T) {
 	}
 }
 
-func TestParseLoadAvgAcceptsLinuxAndFreeBSDShapes(t *testing.T) {
-	for _, input := range []string{"0.15 0.10 0.05 1/250 1234\n", "{ 0.15 0.10 0.05 }"} {
-		one, five, fifteen, err := parseLoadAvg(input)
-		if err != nil {
-			t.Fatalf("parseLoadAvg(%q) error = %v", input, err)
-		}
-		if one != 0.15 || five != 0.10 || fifteen != 0.05 {
-			t.Fatalf("parseLoadAvg(%q) = %v %v %v", input, one, five, fifteen)
-		}
+func TestParseLoadAvgAcceptsLinuxShape(t *testing.T) {
+	input := "0.15 0.10 0.05 1/250 1234\n"
+	one, five, fifteen, err := parseLoadAvg(input)
+	if err != nil {
+		t.Fatalf("parseLoadAvg(%q) error = %v", input, err)
+	}
+	if one != 0.15 || five != 0.10 || fifteen != 0.05 {
+		t.Fatalf("parseLoadAvg(%q) = %v %v %v", input, one, five, fifteen)
 	}
 	if _, _, _, err := parseLoadAvg("only-two 0.1"); err == nil {
 		t.Fatal("parseLoadAvg() error = nil for malformed input")
+	}
+}
+
+func TestDecodeFreeBSDLoadAvgFromBinaryStruct(t *testing.T) {
+	raw := make([]byte, 24)
+	binary.LittleEndian.PutUint32(raw[0:4], 300)
+	binary.LittleEndian.PutUint32(raw[4:8], 200)
+	binary.LittleEndian.PutUint32(raw[8:12], 100)
+	binary.LittleEndian.PutUint64(raw[16:24], 2000)
+
+	one, five, fifteen, err := decodeFreeBSDLoadAvg(raw)
+
+	if err != nil {
+		t.Fatalf("decodeFreeBSDLoadAvg() error = %v", err)
+	}
+	if one != 0.15 || five != 0.10 || fifteen != 0.05 {
+		t.Fatalf("decodeFreeBSDLoadAvg() = %v %v %v", one, five, fifteen)
+	}
+	if _, _, _, err := decodeFreeBSDLoadAvg(raw[:16]); err == nil {
+		t.Fatal("decodeFreeBSDLoadAvg() accepted a truncated struct")
 	}
 }
 
@@ -134,6 +156,8 @@ func TestParseZFSPools(t *testing.T) {
 }
 
 func TestMetricsPayloadMarshalsExtendedFields(t *testing.T) {
+	load1 := 0.15
+	uptime := int64(12345)
 	payload := MetricsPayload{
 		AgentType:     "metrics_agent_unix",
 		ServerToken:   "token",
@@ -141,8 +165,8 @@ func TestMetricsPayloadMarshalsExtendedFields(t *testing.T) {
 		MemUsage:      2.5,
 		DiskUsage:     3.5,
 		AgentVersion:  "v1.0.8",
-		LoadAvg1:      0.15,
-		UptimeSeconds: 12345,
+		LoadAvg1:      &load1,
+		UptimeSeconds: &uptime,
 		Disks: []DiskUsage{{
 			Device: "/dev/sda1", Mountpoint: "/", Fstype: "ext4",
 			TotalGB: 1, UsedGB: 0.75, FreeGB: 0.25, UsedPercent: 75,
@@ -161,6 +185,36 @@ func TestMetricsPayloadMarshalsExtendedFields(t *testing.T) {
 	for _, key := range []string{"agent_version", "load_avg1", "uptime_seconds", "disks", "zfs_pools"} {
 		if _, ok := got[key]; !ok {
 			t.Fatalf("payload missing JSON field %q: %s", key, body)
+		}
+	}
+}
+
+func TestMetricsPayloadKeepsLegitimateZeros(t *testing.T) {
+	zero := 0.0
+	uptime := int64(0)
+	payload := MetricsPayload{
+		LoadAvg1:      &zero,
+		LoadAvg5:      &zero,
+		LoadAvg15:     &zero,
+		SwapUsage:     &zero,
+		UptimeSeconds: &uptime,
+	}
+
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("json.Marshal() error = %v", err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+	for _, key := range []string{"load_avg1", "load_avg5", "load_avg15", "swap_usage", "uptime_seconds"} {
+		value, ok := got[key]
+		if !ok {
+			t.Fatalf("payload dropped legitimate zero %q: %s", key, body)
+		}
+		if value != float64(0) {
+			t.Fatalf("payload field %q = %v, want 0", key, value)
 		}
 	}
 }

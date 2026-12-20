@@ -12,11 +12,11 @@ import (
 )
 
 func GetLoadAverage() (float64, float64, float64, error) {
-	value, err := unix.Sysctl("vm.loadavg")
+	value, err := unix.SysctlRaw("vm.loadavg")
 	if err != nil {
 		return 0, 0, 0, err
 	}
-	return parseLoadAvg(value)
+	return decodeFreeBSDLoadAvg(value)
 }
 
 func GetUptimeSeconds() (int64, error) {

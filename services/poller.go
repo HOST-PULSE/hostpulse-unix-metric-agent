@@ -18,11 +18,11 @@ type MetricsPayload struct {
 	MemUsage      float64     `json:"ram_usage"`
 	DiskUsage     float64     `json:"disk_usage"`
 	AgentVersion  string      `json:"agent_version,omitempty"`
-	LoadAvg1      float64     `json:"load_avg1,omitempty"`
-	LoadAvg5      float64     `json:"load_avg5,omitempty"`
-	LoadAvg15     float64     `json:"load_avg15,omitempty"`
-	SwapUsage     float64     `json:"swap_usage,omitempty"`
-	UptimeSeconds int64       `json:"uptime_seconds,omitempty"`
+	LoadAvg1      *float64    `json:"load_avg1,omitempty"`
+	LoadAvg5      *float64    `json:"load_avg5,omitempty"`
+	LoadAvg15     *float64    `json:"load_avg15,omitempty"`
+	SwapUsage     *float64    `json:"swap_usage,omitempty"`
+	UptimeSeconds *int64      `json:"uptime_seconds,omitempty"`
 	Disks         []DiskUsage `json:"disks,omitempty"`
 	ZFSPools      []ZFSPool   `json:"zfs_pools,omitempty"`
 }
@@ -43,6 +43,10 @@ func StartMetricsPoller(metricsURL string, token string, agentVersion string, in
 
 	agentType := getAgentType()
 	fmt.Printf(" [Воркер Metrics] Запущен (интервал: %v, тип: %s)\n", interval, agentType)
+
+	// Optional telemetry is collected in its own single-flight goroutine.
+	// A hung NFS/FUSE mountpoint cannot stall CPU/RAM/disk heartbeats.
+	startOptionalMetricsCollector(interval)
 
 	// Первый замер сразу при старте сервиса
 	collectAndSend(metricsURL, token, agentType, agentVersion)
@@ -78,34 +82,7 @@ func collectAndSend(url string, token string, agentType string, agentVersion str
 		AgentVersion: agentVersion,
 	}
 
-	// Optional telemetry must never block the core CPU/RAM/disk POST.
-	if load1, load5, load15, err := GetLoadAverage(); err == nil {
-		payload.LoadAvg1 = load1
-		payload.LoadAvg5 = load5
-		payload.LoadAvg15 = load15
-	} else {
-		fmt.Printf(" [⚠️ METRICS WARNING] load average collection failed: %v\n", err)
-	}
-	if uptime, err := GetUptimeSeconds(); err == nil {
-		payload.UptimeSeconds = uptime
-	} else {
-		fmt.Printf(" [⚠️ METRICS WARNING] uptime collection failed: %v\n", err)
-	}
-	if swap, err := GetSwapUsage(); err == nil {
-		payload.SwapUsage = swap
-	} else {
-		fmt.Printf(" [⚠️ METRICS WARNING] swap collection failed: %v\n", err)
-	}
-	if disks, err := GetDisks(); err == nil {
-		payload.Disks = disks
-	} else {
-		fmt.Printf(" [⚠️ METRICS WARNING] disk details collection failed: %v\n", err)
-	}
-	if pools, err := GetZFSPools(); err == nil {
-		payload.ZFSPools = pools
-	} else {
-		fmt.Printf(" [⚠️ METRICS WARNING] ZFS pool collection failed: %v\n", err)
-	}
+	applyOptionalMetrics(&payload)
 
 	fmt.Printf(" [📊 МЕТРИКИ] CPU: %.1f%% | RAM: %.1f%% | DISK: %.1f%%\n",
 		payload.CPUUsage, payload.MemUsage, payload.DiskUsage)

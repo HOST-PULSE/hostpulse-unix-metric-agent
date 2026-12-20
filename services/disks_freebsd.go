@@ -37,7 +37,7 @@ func GetDisks() ([]DiskUsage, error) {
 	for _, stat := range stats {
 		fstype := cString(stat.Fstypename[:])
 		mountpoint := cString(stat.Mntonname[:])
-		if isPseudoFilesystem(fstype) || mountpoint == "" || seen[mountpoint] {
+		if shouldSkipFilesystem(fstype) || mountpoint == "" || seen[mountpoint] {
 			continue
 		}
 		if stat.Bavail < 0 || stat.Ffree < 0 {
