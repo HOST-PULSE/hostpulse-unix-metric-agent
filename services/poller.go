@@ -12,19 +12,20 @@ import (
 
 // MetricsPayload — структура синхронизирована с Django Serializer
 type MetricsPayload struct {
-	AgentType     string      `json:"agent_type"`
-	ServerToken   string      `json:"server_token"`
-	CPUUsage      float64     `json:"cpu_usage"`
-	MemUsage      float64     `json:"ram_usage"`
-	DiskUsage     float64     `json:"disk_usage"`
-	AgentVersion  string      `json:"agent_version,omitempty"`
-	LoadAvg1      *float64    `json:"load_avg1,omitempty"`
-	LoadAvg5      *float64    `json:"load_avg5,omitempty"`
-	LoadAvg15     *float64    `json:"load_avg15,omitempty"`
-	SwapUsage     *float64    `json:"swap_usage,omitempty"`
-	UptimeSeconds *int64      `json:"uptime_seconds,omitempty"`
-	Disks         []DiskUsage `json:"disks,omitempty"`
-	ZFSPools      []ZFSPool   `json:"zfs_pools,omitempty"`
+	AgentType     string               `json:"agent_type"`
+	ServerToken   string               `json:"server_token"`
+	CPUUsage      float64              `json:"cpu_usage"`
+	MemUsage      float64              `json:"ram_usage"`
+	DiskUsage     float64              `json:"disk_usage"`
+	AgentVersion  string               `json:"agent_version,omitempty"`
+	LoadAvg1      *float64             `json:"load_avg1,omitempty"`
+	LoadAvg5      *float64             `json:"load_avg5,omitempty"`
+	LoadAvg15     *float64             `json:"load_avg15,omitempty"`
+	SwapUsage     *float64             `json:"swap_usage,omitempty"`
+	UptimeSeconds *int64               `json:"uptime_seconds,omitempty"`
+	Disks         []DiskUsage          `json:"disks,omitempty"`
+	ZFSPools      []ZFSPool            `json:"zfs_pools,omitempty"`
+	ServiceChecks []ServiceCheckResult `json:"service_checks,omitempty"`
 }
 
 func getAgentType() string {
@@ -47,6 +48,9 @@ func StartMetricsPoller(metricsURL string, token string, agentVersion string, in
 	// Optional telemetry is collected in its own single-flight goroutine.
 	// A hung NFS/FUSE mountpoint cannot stall CPU/RAM/disk heartbeats.
 	startOptionalMetricsCollector(interval)
+	startServiceCheckConfigPoller(
+		ServiceChecksEndpoint(metricsURL), token, serviceCheckConfigPollInterval,
+	)
 
 	// Первый замер сразу при старте сервиса
 	collectAndSend(metricsURL, token, agentType, agentVersion)

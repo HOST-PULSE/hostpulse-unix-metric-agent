@@ -17,6 +17,7 @@ type optionalMetricsSnapshot struct {
 	UptimeSeconds *int64
 	Disks         []DiskUsage
 	ZFSPools      []ZFSPool
+	ServiceChecks []ServiceCheckResult
 }
 
 var optionalMetricsState struct {
@@ -54,6 +55,9 @@ func collectOptionalMetrics() optionalMetricsSnapshot {
 	} else {
 		fmt.Printf(" [⚠️ METRICS WARNING] ZFS pool collection failed: %v\n", err)
 	}
+	// Service probes (systemd, rc.d, TCP, process) can be slow; they run in
+	// this worker so a stalled service/command cannot delay the core POST.
+	snapshot.ServiceChecks = collectServiceCheckResults()
 	return snapshot
 }
 
@@ -78,6 +82,7 @@ func applyOptionalMetrics(payload *MetricsPayload) {
 	payload.UptimeSeconds = snapshot.UptimeSeconds
 	payload.Disks = snapshot.Disks
 	payload.ZFSPools = snapshot.ZFSPools
+	payload.ServiceChecks = snapshot.ServiceChecks
 }
 
 func startOptionalMetricsCollector(interval time.Duration) {
