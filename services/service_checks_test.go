@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -188,5 +189,11 @@ func TestMetricsPayloadMarshalsServiceCheckResults(t *testing.T) {
 	}
 	if _, ok := got["service_checks"]; !ok {
 		t.Fatalf("payload missing service_checks: %s", body)
+	}
+}
+
+func TestAgentReportsOSFamily(t *testing.T) {
+	if got := getOSFamily(); got != runtime.GOOS {
+		t.Fatalf("getOSFamily() = %q, want %q", got, runtime.GOOS)
 	}
 }
