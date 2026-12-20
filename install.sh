@@ -68,6 +68,21 @@ verify_checksum() {
 	[ "$actual" = "$expected" ] || fail "checksum mismatch for $name"
 }
 
+unquote_env_value() {
+	value=$1
+	case "$value" in
+	\"*\")
+		value=${value#\"}
+		value=${value%\"}
+		;;
+	\'*\')
+		value=${value#\'}
+		value=${value%\'}
+		;;
+	esac
+	printf '%s' "$value"
+}
+
 wait_for_ready() {
 	attempt=0
 	while [ "$attempt" -lt 30 ]; do
@@ -78,6 +93,28 @@ wait_for_ready() {
 		attempt=$((attempt + 1))
 	done
 	return 1
+}
+
+stop_existing_service() {
+	if [ "$OS" = "linux" ]; then
+		systemctl stop hostpulse-metric.service >/dev/null 2>&1 || true
+		if systemctl is-active --quiet hostpulse-metric.service; then
+			fail "could not stop existing hostpulse-metric.service"
+		fi
+	else
+		# Call the old rc script before replacing it: its pidfile points to
+		# the child agent, while the new script supervises via daemon -P.
+		service hostpulse_metric onestop >/dev/null 2>&1 || true
+		attempt=0
+		while [ -e /var/run/hostpulse_metric.pid ] && [ "$attempt" -lt 15 ]; do
+			sleep 1
+			attempt=$((attempt + 1))
+		done
+		if service hostpulse_metric status >/dev/null 2>&1; then
+			fail "could not stop existing hostpulse_metric service"
+		fi
+		rm -f /var/run/hostpulse_metric.pid
+	fi
 }
 
 ENV_URL=${HOSTPULSE_METRICS_URL:-}
@@ -160,10 +197,13 @@ if [ -f "$CONFIG_FILE" ]; then
 	# writable by the old root-running installation.
 	while IFS= read -r config_line || [ -n "$config_line" ]; do
 		case "$config_line" in
-		HOSTPULSE_METRICS_URL=*) CFG_URL=${config_line#*=} ;;
-		HOSTPULSE_TOKEN=*) CFG_TOKEN=${config_line#*=} ;;
-		HOSTPULSE_SECRET=*) CFG_SECRET=${config_line#*=} ;;
-		HOSTPULSE_LOGS_ENABLE=*) CFG_LOGS=${config_line#*=} ;;
+		'export '*) config_line=${config_line#export } ;;
+		esac
+		case "$config_line" in
+		HOSTPULSE_METRICS_URL=*) CFG_URL=$(unquote_env_value "${config_line#*=}") ;;
+		HOSTPULSE_TOKEN=*) CFG_TOKEN=$(unquote_env_value "${config_line#*=}") ;;
+		HOSTPULSE_SECRET=*) CFG_SECRET=$(unquote_env_value "${config_line#*=}") ;;
+		HOSTPULSE_LOGS_ENABLE=*) CFG_LOGS=$(unquote_env_value "${config_line#*=}") ;;
 		esac
 	done < "$CONFIG_FILE"
 fi
@@ -203,9 +243,11 @@ fi
 mkdir -p "$(dirname "$CONFIG_FILE")" "$LOG_DIR" "$STATE_DIR"
 chown hostpulse "$LOG_DIR" "$STATE_DIR"
 chmod 750 "$LOG_DIR" "$STATE_DIR"
-if [ -e "$LOG_DIR/agent_metric.log" ]; then
-	chown hostpulse "$LOG_DIR/agent_metric.log"
-fi
+
+stop_existing_service
+# The old process must be gone before these removals. Otherwise it can
+# recreate the readiness marker and make the installer report a false success.
+rm -f "$READY_FILE" "$LOG_DIR/agent_metric.log"
 
 umask 077
 TMP_CONFIG="$CONFIG_FILE.tmp.$$"
@@ -219,7 +261,6 @@ TMP_CONFIG="$CONFIG_FILE.tmp.$$"
 chown 0:0 "$TMP_CONFIG"
 chmod 600 "$TMP_CONFIG"
 mv "$TMP_CONFIG" "$CONFIG_FILE"
-rm -f "$READY_FILE"
 
 install -m 0755 "$TMP_DIR/$ASSET" "$AGENT_BIN"
 install -m "$SERVICE_MODE" "$TMP_DIR/$SERVICE_ASSET" "$SERVICE_DESTINATION"
@@ -227,7 +268,7 @@ install -m "$SERVICE_MODE" "$TMP_DIR/$SERVICE_ASSET" "$SERVICE_DESTINATION"
 if [ "$OS" = "linux" ]; then
 	systemctl daemon-reload
 	systemctl enable hostpulse-metric.service >/dev/null
-	systemctl restart hostpulse-metric.service
+	systemctl start hostpulse-metric.service
 	sleep 1
 	if ! systemctl is-active --quiet hostpulse-metric.service; then
 		systemctl status --no-pager hostpulse-metric.service || true
@@ -239,7 +280,6 @@ if [ "$OS" = "linux" ]; then
 	fi
 else
 	sysrc hostpulse_metric_enable=YES >/dev/null
-	service hostpulse_metric onestop >/dev/null 2>&1 || true
 	service hostpulse_metric start
 	sleep 1
 	if ! service hostpulse_metric status >/dev/null 2>&1; then

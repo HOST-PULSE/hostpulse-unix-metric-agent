@@ -110,6 +110,18 @@ func TestMemoryPercentFromMeminfo(t *testing.T) {
 	}
 }
 
+func TestMemoryPercentFallsBackWithoutMemAvailable(t *testing.T) {
+	got, err := memoryPercentFromMeminfo(
+		"MemTotal: 1000 kB\nMemFree: 200 kB\nBuffers: 50 kB\nCached: 150 kB\n",
+	)
+	if err != nil {
+		t.Fatalf("memoryPercentFromMeminfo() error = %v", err)
+	}
+	if got != 60.0 {
+		t.Fatalf("memoryPercentFromMeminfo() = %v, want 60.0", got)
+	}
+}
+
 func TestMetricsEndpointNormalizesBaseAndFullURL(t *testing.T) {
 	cases := map[string]string{
 		"https://hostpulse.example":                 "https://hostpulse.example/api/v1/metrics/",

@@ -101,6 +101,13 @@ func sendMetrics(url string, payload MetricsPayload) bool {
 	defer resp.Body.Close()
 	io.Copy(io.Discard, resp.Body)
 
+	// Go changes POST to GET on 301/302/303 redirects. A 200 from the
+	// redirected GET is not evidence that the metrics POST was accepted.
+	if resp.Request == nil || resp.Request.Method != http.MethodPost {
+		fmt.Printf(" [⚠️ METRICS WARNING] Метрики были перенаправлены не POST-запросом\n")
+		return false
+	}
+
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		fmt.Printf(" [⚠️ METRICS WARNING] Сервер вернул статус: %d\n", resp.StatusCode)
 		return false

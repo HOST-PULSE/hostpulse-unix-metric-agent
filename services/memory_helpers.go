@@ -11,6 +11,8 @@ type uint32Reader func(string) (uint32, error)
 func memoryPercentFromMeminfo(text string) (float64, error) {
 	var total, available uint64
 	var haveTotal, haveAvailable bool
+	var free, buffers, cached uint64
+	var haveFree bool
 	for _, line := range strings.Split(text, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 2 {
@@ -25,10 +27,25 @@ func memoryPercentFromMeminfo(text string) (float64, error) {
 			total, haveTotal = value, true
 		case "MemAvailable:":
 			available, haveAvailable = value, true
+		case "MemFree:":
+			free, haveFree = value, true
+		case "Buffers:":
+			buffers = value
+		case "Cached:":
+			cached = value
 		}
 	}
-	if !haveTotal || !haveAvailable || total == 0 {
-		return 0, fmt.Errorf("/proc/meminfo has no usable MemTotal/MemAvailable")
+	if !haveTotal || total == 0 {
+		return 0, fmt.Errorf("/proc/meminfo has no usable MemTotal")
+	}
+	if !haveAvailable {
+		if !haveFree {
+			return 0, fmt.Errorf("/proc/meminfo has neither MemAvailable nor MemFree")
+		}
+		// Kernels older than 3.14 have no MemAvailable. Use the historical
+		// conservative approximation; it is less precise but keeps CPU/disk
+		// reporting alive.
+		available = free + buffers + cached
 	}
 	if available > total {
 		available = total

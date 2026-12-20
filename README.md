@@ -10,7 +10,7 @@
 
 ### 🇷🇺 Русский
 
-Легковесный нативный системный агент для мониторинга базовых ресурсов серверов и VPS на базе Linux (Ubuntu, Debian, CentOS, Rocky, Astra Linux, РЕД ОС и др. на архитектурах x86_64 / ARM64) и FreeBSD. Разработан на чистом Go без внешних зависимостей и CGo, работает напрямую через интерфейсы ядра (`/proc`, `sysctl`, `statfs`) без необходимости развертывания Docker-контейнеров. Устанавливается в систему как фоновый системный демон (служба Systemd / rc.d).
+Легковесный нативный системный агент для мониторинга базовых ресурсов серверов и VPS на базе Linux (Ubuntu, Debian, CentOS, Rocky, Astra Linux, РЕД ОС и др. на архитектурах x86_64 / ARM64) и FreeBSD. Разработан на чистом Go без внешних runtime-зависимостей и CGo, работает напрямую через интерфейсы ядра (`/proc`, `sysctl`, `statfs`) без необходимости развертывания Docker-контейнеров. Устанавливается в систему как фоновый системный демон (служба Systemd / rc.d).
 
 ### ✨ Особенности
 
@@ -50,7 +50,7 @@ curl -fsSL https://github.com/HOST-PULSE/hostpulse-unix-metric-agent/releases/la
 
 ### 🇬🇧 English
 
-A lightweight, native system telemetry agent designed for monitoring core server and VPS resources on Linux (Ubuntu, Debian, CentOS, Rocky, etc., on x86_64 / ARM64) and FreeBSD. Written in pure Go with zero external dependencies (`CGO_ENABLED=0`), it queries kernel interfaces directly (`/proc`, `sysctl`, `statfs`) without requiring Docker containers or host volume mounts. Runs silently as a native background daemon (Systemd service or rc.d script).
+A lightweight, native system telemetry agent designed for monitoring core server and VPS resources on Linux (Ubuntu, Debian, CentOS, Rocky, etc., on x86_64 / ARM64) and FreeBSD. Written in pure Go with zero external runtime dependencies (`CGO_ENABLED=0`), it queries kernel interfaces directly (`/proc`, `sysctl`, `statfs`) without requiring Docker containers or host volume mounts. Runs silently as a native background daemon (Systemd service or rc.d script).
 
 ### ✨ Features
 
