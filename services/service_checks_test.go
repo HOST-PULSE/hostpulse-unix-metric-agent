@@ -202,12 +202,14 @@ func TestServiceCheckIntervalAndForceScheduling(t *testing.T) {
 	serviceCheckRuntime.Lock()
 	serviceCheckRuntime.lastRun = map[int]time.Time{}
 	serviceCheckRuntime.lastForce = map[int]int64{}
+	serviceCheckRuntime.lastResults = map[int]ServiceCheckResult{}
 	serviceCheckRuntime.Unlock()
 	defer func() {
 		storeServiceCheckConfigs(nil)
 		serviceCheckRuntime.Lock()
 		serviceCheckRuntime.lastRun = map[int]time.Time{}
 		serviceCheckRuntime.lastForce = map[int]int64{}
+		serviceCheckRuntime.lastResults = map[int]ServiceCheckResult{}
 		serviceCheckRuntime.Unlock()
 	}()
 
@@ -215,23 +217,29 @@ func TestServiceCheckIntervalAndForceScheduling(t *testing.T) {
 		ID: 77, Kind: "unknown", Target: "x", TimeoutSeconds: 1, IntervalSeconds: 60,
 	}})
 	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
-	if got := collectServiceCheckResultsAt(now); len(got) != 1 {
-		t.Fatalf("first run results = %d, want 1", len(got))
+	first := collectServiceCheckResultsAt(now)
+	if len(first) != 1 {
+		t.Fatalf("first run results = %d, want 1", len(first))
 	}
-	if got := collectServiceCheckResultsAt(now.Add(30 * time.Second)); len(got) != 0 {
-		t.Fatalf("results inside interval = %d, want 0", len(got))
+	firstSample := first[0].SampleID
+	inside := collectServiceCheckResultsAt(now.Add(30 * time.Second))
+	if len(inside) != 1 || inside[0].SampleID != firstSample {
+		t.Fatalf("latest result inside interval was not re-delivered")
 	}
-	if got := collectServiceCheckResultsAt(now.Add(60 * time.Second)); len(got) != 1 {
-		t.Fatalf("results at interval = %d, want 1", len(got))
+	due := collectServiceCheckResultsAt(now.Add(61 * time.Second))
+	if len(due) != 1 || due[0].SampleID == firstSample {
+		t.Fatalf("results at interval = %#v, want new sample", due)
 	}
 
 	configs := currentServiceCheckConfigs()
 	configs[0].RunRequestedAt = 1700000000
 	storeServiceCheckConfigs(configs)
-	if got := collectServiceCheckResultsAt(now.Add(61 * time.Second)); len(got) != 1 {
-		t.Fatalf("forced run results = %d, want 1", len(got))
+	forced := collectServiceCheckResultsAt(now.Add(62 * time.Second))
+	if len(forced) != 1 || forced[0].SampleID == due[0].SampleID {
+		t.Fatalf("forced run results = %#v, want new sample", forced)
 	}
-	if got := collectServiceCheckResultsAt(now.Add(62 * time.Second)); len(got) != 0 {
-		t.Fatalf("duplicate force results = %d, want 0", len(got))
+	again := collectServiceCheckResultsAt(now.Add(63 * time.Second))
+	if len(again) != 1 || again[0].SampleID != forced[0].SampleID {
+		t.Fatalf("forced result was not re-delivered for idempotent ack: %#v", again)
 	}
 }
