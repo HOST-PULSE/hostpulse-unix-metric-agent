@@ -7,12 +7,14 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"runtime"
 	"time"
 )
 
 // MetricsPayload — структура синхронизирована с Django Serializer
 type MetricsPayload struct {
 	AgentType     string               `json:"agent_type"`
+	OSFamily      string               `json:"os_family,omitempty"`
 	ServerToken   string               `json:"server_token"`
 	CPUUsage      float64              `json:"cpu_usage"`
 	MemUsage      float64              `json:"ram_usage"`
@@ -35,6 +37,10 @@ func getAgentType() string {
 	//	return "metrics_agent_freebsd"
 	//}
 	return "metrics_agent_unix"
+}
+
+func getOSFamily() string {
+	return runtime.GOOS
 }
 
 // StartMetricsPoller запускает периодический опрос CPU, RAM и диска
@@ -79,6 +85,7 @@ func collectAndSend(url string, token string, agentType string, agentVersion str
 
 	payload := MetricsPayload{
 		AgentType:    agentType,
+		OSFamily:     getOSFamily(),
 		ServerToken:  token,
 		CPUUsage:     cpu,
 		MemUsage:     memory,
