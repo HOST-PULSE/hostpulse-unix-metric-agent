@@ -101,6 +101,21 @@ func TestParseSwapPercent(t *testing.T) {
 	}
 }
 
+func TestParseFreeBSDSwapPercent(t *testing.T) {
+	output := "Device          1K-blocks     Used    Avail Capacity\n" +
+		"/dev/ada0p3       1048576   262144   786432    25%\n" +
+		"/dev/ada0p4        524288   131072   393216    25%\n"
+
+	got, err := parseFreeBSDSwapPercent(output)
+
+	if err != nil {
+		t.Fatalf("parseFreeBSDSwapPercent() error = %v", err)
+	}
+	if got != 25 {
+		t.Fatalf("parseFreeBSDSwapPercent() = %v, want 25", got)
+	}
+}
+
 func TestParseZFSPools(t *testing.T) {
 	out := "zroot\t1073741824\t268435456\t805306368\tONLINE\n" +
 		"tank 2147483648 0 2147483648 DEGRADED\n"

@@ -78,6 +78,35 @@ func collectAndSend(url string, token string, agentType string, agentVersion str
 		AgentVersion: agentVersion,
 	}
 
+	// Optional telemetry must never block the core CPU/RAM/disk POST.
+	if load1, load5, load15, err := GetLoadAverage(); err == nil {
+		payload.LoadAvg1 = load1
+		payload.LoadAvg5 = load5
+		payload.LoadAvg15 = load15
+	} else {
+		fmt.Printf(" [⚠️ METRICS WARNING] load average collection failed: %v\n", err)
+	}
+	if uptime, err := GetUptimeSeconds(); err == nil {
+		payload.UptimeSeconds = uptime
+	} else {
+		fmt.Printf(" [⚠️ METRICS WARNING] uptime collection failed: %v\n", err)
+	}
+	if swap, err := GetSwapUsage(); err == nil {
+		payload.SwapUsage = swap
+	} else {
+		fmt.Printf(" [⚠️ METRICS WARNING] swap collection failed: %v\n", err)
+	}
+	if disks, err := GetDisks(); err == nil {
+		payload.Disks = disks
+	} else {
+		fmt.Printf(" [⚠️ METRICS WARNING] disk details collection failed: %v\n", err)
+	}
+	if pools, err := GetZFSPools(); err == nil {
+		payload.ZFSPools = pools
+	} else {
+		fmt.Printf(" [⚠️ METRICS WARNING] ZFS pool collection failed: %v\n", err)
+	}
+
 	fmt.Printf(" [📊 МЕТРИКИ] CPU: %.1f%% | RAM: %.1f%% | DISK: %.1f%%\n",
 		payload.CPUUsage, payload.MemUsage, payload.DiskUsage)
 

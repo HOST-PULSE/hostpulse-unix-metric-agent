@@ -197,6 +197,27 @@ func parseSwapPercent(value string) (float64, error) {
 	return round2(clampPercent((totalKB - freeKB) / totalKB * 100)), nil
 }
 
+func parseFreeBSDSwapPercent(value string) (float64, error) {
+	var totalKB, usedKB float64
+	for _, line := range strings.Split(value, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 3 || fields[0] == "Device" {
+			continue
+		}
+		total, totalErr := strconv.ParseFloat(fields[1], 64)
+		used, usedErr := strconv.ParseFloat(fields[2], 64)
+		if totalErr != nil || usedErr != nil {
+			continue
+		}
+		totalKB += total
+		usedKB += used
+	}
+	if totalKB <= 0 {
+		return 0, nil
+	}
+	return round2(clampPercent(usedKB / totalKB * 100)), nil
+}
+
 func parseZFSPools(value string) []ZFSPool {
 	var pools []ZFSPool
 	for _, line := range strings.Split(value, "\n") {
@@ -220,4 +241,13 @@ func parseZFSPools(value string) []ZFSPool {
 		})
 	}
 	return pools
+}
+
+func cString(value []byte) string {
+	for i, b := range value {
+		if b == 0 {
+			return string(value[:i])
+		}
+	}
+	return string(value)
 }
