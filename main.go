@@ -83,7 +83,7 @@ func main() {
 	fmt.Printf(" [INFO] Эндпоинт отправки телеметрии: %s\n", metricsURL)
 
 	// 4. Запускаем воркер сбора базовых метрик (CPU, RAM, Disk) каждые 10 секунд
-	go services.StartMetricsPoller(metricsURL, agentToken, 10*time.Second)
+	go services.StartMetricsPoller(metricsURL, agentToken, version, 10*time.Second)
 
 	select {}
 }
