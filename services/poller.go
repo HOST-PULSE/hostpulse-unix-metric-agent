@@ -12,11 +12,19 @@ import (
 
 // MetricsPayload — структура синхронизирована с Django Serializer
 type MetricsPayload struct {
-	AgentType   string  `json:"agent_type"`
-	ServerToken string  `json:"server_token"`
-	CPUUsage    float64 `json:"cpu_usage"`
-	MemUsage    float64 `json:"ram_usage"`
-	DiskUsage   float64 `json:"disk_usage"`
+	AgentType     string      `json:"agent_type"`
+	ServerToken   string      `json:"server_token"`
+	CPUUsage      float64     `json:"cpu_usage"`
+	MemUsage      float64     `json:"ram_usage"`
+	DiskUsage     float64     `json:"disk_usage"`
+	AgentVersion  string      `json:"agent_version,omitempty"`
+	LoadAvg1      float64     `json:"load_avg1,omitempty"`
+	LoadAvg5      float64     `json:"load_avg5,omitempty"`
+	LoadAvg15     float64     `json:"load_avg15,omitempty"`
+	SwapUsage     float64     `json:"swap_usage,omitempty"`
+	UptimeSeconds int64       `json:"uptime_seconds,omitempty"`
+	Disks         []DiskUsage `json:"disks,omitempty"`
+	ZFSPools      []ZFSPool   `json:"zfs_pools,omitempty"`
 }
 
 func getAgentType() string {
@@ -29,7 +37,7 @@ func getAgentType() string {
 }
 
 // StartMetricsPoller запускает периодический опрос CPU, RAM и диска
-func StartMetricsPoller(metricsURL string, token string, interval time.Duration) {
+func StartMetricsPoller(metricsURL string, token string, agentVersion string, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
@@ -37,14 +45,14 @@ func StartMetricsPoller(metricsURL string, token string, interval time.Duration)
 	fmt.Printf(" [Воркер Metrics] Запущен (интервал: %v, тип: %s)\n", interval, agentType)
 
 	// Первый замер сразу при старте сервиса
-	collectAndSend(metricsURL, token, agentType)
+	collectAndSend(metricsURL, token, agentType, agentVersion)
 
 	for range ticker.C {
-		collectAndSend(metricsURL, token, agentType)
+		collectAndSend(metricsURL, token, agentType, agentVersion)
 	}
 }
 
-func collectAndSend(url string, token string, agentType string) {
+func collectAndSend(url string, token string, agentType string, agentVersion string) {
 	cpu, err := GetCPUUsage()
 	if err != nil {
 		fmt.Printf(" [❌ METRICS ERROR] CPU collection failed: %v\n", err)
@@ -62,11 +70,12 @@ func collectAndSend(url string, token string, agentType string) {
 	}
 
 	payload := MetricsPayload{
-		AgentType:   agentType,
-		ServerToken: token,
-		CPUUsage:    cpu,
-		MemUsage:    memory,
-		DiskUsage:   disk,
+		AgentType:    agentType,
+		ServerToken:  token,
+		CPUUsage:     cpu,
+		MemUsage:     memory,
+		DiskUsage:    disk,
+		AgentVersion: agentVersion,
 	}
 
 	fmt.Printf(" [📊 МЕТРИКИ] CPU: %.1f%% | RAM: %.1f%% | DISK: %.1f%%\n",
