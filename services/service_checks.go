@@ -15,22 +15,26 @@ import (
 	"time"
 )
 
-const serviceCheckConfigPollInterval = 30 * time.Second
+const serviceCheckConfigPollInterval = 10 * time.Second
 const maxServiceCommandOutput = 4 * 1024
 
 type ServiceCheckConfig struct {
-	ID             int    `json:"id"`
-	Name           string `json:"name"`
-	Kind           string `json:"kind"`
-	Target         string `json:"target"`
-	TimeoutSeconds int    `json:"timeout_seconds"`
+	ID              int    `json:"id"`
+	Name            string `json:"name"`
+	Kind            string `json:"kind"`
+	Target          string `json:"target"`
+	TimeoutSeconds  int    `json:"timeout_seconds"`
+	IntervalSeconds int    `json:"interval_seconds"`
+	RunRequestedAt  int64  `json:"run_requested_at"`
 }
 
 type ServiceCheckResult struct {
-	ID         int    `json:"id"`
-	OK         bool   `json:"ok"`
-	Error      string `json:"error,omitempty"`
-	ResponseMs int    `json:"response_ms,omitempty"`
+	ID             int    `json:"id"`
+	OK             bool   `json:"ok"`
+	Error          string `json:"error,omitempty"`
+	ResponseMs     int    `json:"response_ms,omitempty"`
+	RunRequestedAt int64  `json:"run_requested_at"`
+	SampleID       string `json:"sample_id,omitempty"`
 }
 
 type serviceCheckConfigEnvelope struct {
@@ -40,6 +44,13 @@ type serviceCheckConfigEnvelope struct {
 var serviceCheckState struct {
 	sync.RWMutex
 	configs []ServiceCheckConfig
+}
+
+var serviceCheckRuntime struct {
+	sync.Mutex
+	lastRun     map[int]time.Time
+	lastForce   map[int]int64
+	lastResults map[int]ServiceCheckResult
 }
 
 func ServiceChecksEndpoint(raw string) string {
@@ -244,23 +255,57 @@ func errorsIsDeadline(err error) bool {
 }
 
 func collectServiceCheckResults() []ServiceCheckResult {
+	return collectServiceCheckResultsAt(time.Now())
+}
+
+func collectServiceCheckResultsAt(now time.Time) []ServiceCheckResult {
 	configs := currentServiceCheckConfigs()
 	if len(configs) == 0 {
 		return nil
 	}
+	serviceCheckRuntime.Lock()
+	defer serviceCheckRuntime.Unlock()
+	if serviceCheckRuntime.lastRun == nil {
+		serviceCheckRuntime.lastRun = map[int]time.Time{}
+	}
+	if serviceCheckRuntime.lastForce == nil {
+		serviceCheckRuntime.lastForce = map[int]int64{}
+	}
+	if serviceCheckRuntime.lastResults == nil {
+		serviceCheckRuntime.lastResults = map[int]ServiceCheckResult{}
+	}
 	results := make([]ServiceCheckResult, 0, len(configs))
+	batchStarted := time.Now()
 	for _, config := range configs {
-		timeout := time.Duration(config.TimeoutSeconds) * time.Second
-		if timeout <= 0 {
-			timeout = 3 * time.Second
+		interval := time.Duration(config.IntervalSeconds) * time.Second
+		if interval <= 0 {
+			interval = 60 * time.Second
 		}
-		ok, responseMs, errMsg := ProbeServiceCheck(config.Kind, config.Target, timeout)
-		results = append(results, ServiceCheckResult{
-			ID:         config.ID,
-			OK:         ok,
-			Error:      errMsg,
-			ResponseMs: responseMs,
-		})
+		force := config.RunRequestedAt > 0 &&
+			serviceCheckRuntime.lastForce[config.ID] != config.RunRequestedAt
+		lastRun := serviceCheckRuntime.lastRun[config.ID]
+		if lastRun.IsZero() || now.Sub(lastRun) >= interval || force {
+			timeout := time.Duration(config.TimeoutSeconds) * time.Second
+			if timeout <= 0 {
+				timeout = 3 * time.Second
+			}
+			ok, responseMs, errMsg := ProbeServiceCheck(config.Kind, config.Target, timeout)
+			serviceCheckRuntime.lastResults[config.ID] = ServiceCheckResult{
+				ID:             config.ID,
+				OK:             ok,
+				Error:          errMsg,
+				ResponseMs:     responseMs,
+				RunRequestedAt: config.RunRequestedAt,
+				SampleID:       fmt.Sprintf("%d-%d", time.Now().UnixNano(), config.ID),
+			}
+			serviceCheckRuntime.lastRun[config.ID] = now.Add(time.Since(batchStarted))
+			if config.RunRequestedAt > 0 {
+				serviceCheckRuntime.lastForce[config.ID] = config.RunRequestedAt
+			}
+		}
+		if result, ok := serviceCheckRuntime.lastResults[config.ID]; ok {
+			results = append(results, result)
+		}
 	}
 	return results
 }
