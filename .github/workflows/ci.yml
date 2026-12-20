@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run tests
+        run: go test ./...
+
+      - name: Vet target platforms
+        run: |
+          set -euo pipefail
+          GOOS=linux GOARCH=amd64 go vet ./...
+          GOOS=freebsd GOARCH=amd64 go vet ./...
+
+      - name: Build target binaries
+        run: |
+          set -euo pipefail
+          for target in linux/amd64 linux/arm64 freebsd/amd64 freebsd/arm64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -o "/tmp/unix-metric-agent-${os}-${arch}" .
+          done
+
+      - name: Check installer syntax and guards
+        run: |
+          sh -n install.sh
+          sh -n packaging/freebsd/rc.d/hostpulse_metric
+          sh tests/shell-checks.sh

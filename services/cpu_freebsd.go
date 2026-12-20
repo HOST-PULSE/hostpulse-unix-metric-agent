@@ -1,42 +1,32 @@
+//go:build freebsd
+
 package services
 
 import (
-	"encoding/binary"
-	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
-func GetCPUUsage() float64 {
-	readCpTime := func() (idle, total uint64) {
-		raw, err := syscall.Sysctl("kern.cp_time")
-		if err != nil {
-			return 0, 0
-		}
-		// Sysctl в Go возвращает string, приводим к []byte (во FreeBSD kern.cp_time — массив из 5 uint64/long)
-		b := []byte(raw)
-		if len(b) < 40 {
-			return 0, 0
-		}
-		// Индексы kern.cp_time: 0=user, 1=nice, 2=sys, 3=intr, 4=idle
-		for i := 0; i < 5; i++ {
-			val := binary.LittleEndian.Uint64(b[i*8 : (i+1)*8])
-			total += val
-			if i == 4 {
-				idle = val
-			}
-		}
-		return
+func GetCPUUsage() (float64, error) {
+	previous, err := readFreeBSDCpuTime()
+	if err != nil {
+		return 0, err
 	}
-
-	idle1, total1 := readCpTime()
 	time.Sleep(500 * time.Millisecond)
-	idle2, total2 := readCpTime()
-
-	totalDelta := float64(total2 - total1)
-	idleDelta := float64(idle2 - idle1)
-
-	if totalDelta <= 0 {
-		return 0.0
+	current, err := readFreeBSDCpuTime()
+	if err != nil {
+		return 0, err
 	}
-	return (1.0 - idleDelta/totalDelta) * 100.0
+	return cpuPercent(previous, current)
+}
+
+func readFreeBSDCpuTime() (cpuCounters, error) {
+	// Use SysctlRaw: syscall.Sysctl is string-oriented and strips a trailing
+	// zero byte from this binary counter array, losing the idle counter.
+	raw, err := unix.SysctlRaw("kern.cp_time")
+	if err != nil {
+		return cpuCounters{}, err
+	}
+	return decodeFreeBSDCpuTime(raw)
 }

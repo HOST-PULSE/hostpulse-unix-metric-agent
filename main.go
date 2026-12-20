@@ -7,10 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 	"unix-metric-agent/services"
 )
+
+var version = "dev"
 
 func initLogger() {
 	logsEnable := os.Getenv("HOSTPULSE_LOGS_ENABLE")
@@ -54,7 +55,7 @@ func main() {
 	initLogger()
 
 	fmt.Println("\n=======================================================")
-	fmt.Printf("=== Агент системных метрик HostPulse (%s/%s) ===\n", runtime.GOOS, runtime.GOARCH)
+	fmt.Printf("=== Агент системных метрик HostPulse (%s/%s, %s) ===\n", runtime.GOOS, runtime.GOARCH, version)
 	fmt.Println("=======================================================")
 
 	// 1. Читаем и нормализуем URL так же, как в AGENT_DOCKER
@@ -63,9 +64,7 @@ func main() {
 		metricsURL = "https://zedform.kz"
 	}
 
-	if !strings.HasPrefix(metricsURL, "http://") && !strings.HasPrefix(metricsURL, "https://") {
-		metricsURL = "https://" + metricsURL
-	}
+	metricsURL = services.MetricsEndpoint(metricsURL)
 
 	// 2. Инициализируем EdgeRouter (пинг 6 узлов каждые 20 секунд, как в AGENT_DOCKER)
 	services.InitEdgeClient(metricsURL, 6, 20*time.Second)
@@ -73,8 +72,8 @@ func main() {
 	// 3. Читаем токен авторизации хоста
 	agentToken := os.Getenv("HOSTPULSE_TOKEN")
 	if agentToken == "" {
-		fmt.Println(" [⚠️ WARNING] HOSTPULSE_TOKEN не задан. Используется дефолтный токен тестовой среды.")
-		agentToken = "default_token_123"
+		fmt.Println(" [❌ ERROR] HOSTPULSE_TOKEN не задан")
+		os.Exit(1)
 	}
 
 	if os.Getenv("HOSTPULSE_SECRET") != "" {
@@ -82,9 +81,6 @@ func main() {
 	}
 
 	fmt.Printf(" [INFO] Эндпоинт отправки телеметрии: %s\n", metricsURL)
-	if len(agentToken) >= 8 {
-		fmt.Printf(" [INFO] Идентификатор токена: %s...%s\n", agentToken[:4], agentToken[len(agentToken)-4:])
-	}
 
 	// 4. Запускаем воркер сбора базовых метрик (CPU, RAM, Disk) каждые 10 секунд
 	go services.StartMetricsPoller(metricsURL, agentToken, 10*time.Second)

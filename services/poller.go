@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	//"runtime"
+	"os"
 	"time"
 )
 
@@ -45,12 +45,28 @@ func StartMetricsPoller(metricsURL string, token string, interval time.Duration)
 }
 
 func collectAndSend(url string, token string, agentType string) {
+	cpu, err := GetCPUUsage()
+	if err != nil {
+		fmt.Printf(" [❌ METRICS ERROR] CPU collection failed: %v\n", err)
+		return
+	}
+	memory, err := GetMemoryUsage()
+	if err != nil {
+		fmt.Printf(" [❌ METRICS ERROR] RAM collection failed: %v\n", err)
+		return
+	}
+	disk, err := GetDiskUsage()
+	if err != nil {
+		fmt.Printf(" [❌ METRICS ERROR] disk collection failed: %v\n", err)
+		return
+	}
+
 	payload := MetricsPayload{
 		AgentType:   agentType,
 		ServerToken: token,
-		CPUUsage:    GetCPUUsage(),
-		MemUsage:    GetMemoryUsage(),
-		DiskUsage:   GetDiskUsage(),
+		CPUUsage:    cpu,
+		MemUsage:    memory,
+		DiskUsage:   disk,
 	}
 
 	fmt.Printf(" [📊 МЕТРИКИ] CPU: %.1f%% | RAM: %.1f%% | DISK: %.1f%%\n",
@@ -59,17 +75,17 @@ func collectAndSend(url string, token string, agentType string) {
 	go sendMetrics(url, payload)
 }
 
-func sendMetrics(url string, payload MetricsPayload) {
+func sendMetrics(url string, payload MetricsPayload) bool {
 	jsonData, err := json.Marshal(payload)
 	if err != nil {
 		fmt.Printf(" [❌ METRICS ERROR] Ошибка сериализации JSON: %v\n", err)
-		return
+		return false
 	}
 
-	req, err := http.NewRequest("POST", url + "api/v1/metrics/", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequest("POST", url, bytes.NewBuffer(jsonData))
 	if err != nil {
 		fmt.Printf(" [❌ METRICS ERROR] Ошибка создания запроса: %v\n", err)
-		return
+		return false
 	}
 
 	req.Header.Set("X-Agent-Token", payload.ServerToken)
@@ -80,12 +96,36 @@ func sendMetrics(url string, payload MetricsPayload) {
 	resp, err := DoRequest(req, 5*time.Second)
 	if err != nil {
 		fmt.Printf(" [❌ METRICS ERROR] Сбой отправки: %v\n", err)
-		return
+		return false
 	}
 	defer resp.Body.Close()
 	io.Copy(io.Discard, resp.Body)
 
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusNoContent {
+	// Go changes POST to GET on 301/302/303 redirects. A 200 from the
+	// redirected GET is not evidence that the metrics POST was accepted.
+	if resp.Request == nil || resp.Request.Method != http.MethodPost {
+		fmt.Printf(" [⚠️ METRICS WARNING] Метрики были перенаправлены не POST-запросом\n")
+		return false
+	}
+
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		fmt.Printf(" [⚠️ METRICS WARNING] Сервер вернул статус: %d\n", resp.StatusCode)
+		return false
+	}
+
+	markReadyFile()
+	return true
+}
+
+func markReadyFile() {
+	path := os.Getenv("HOSTPULSE_READY_FILE")
+	if path == "" {
+		return
+	}
+	if _, err := os.Stat(path); err == nil {
+		return
+	}
+	if err := os.WriteFile(path, []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0600); err != nil {
+		fmt.Printf(" [⚠️ METRICS WARNING] Не удалось записать ready-маркер %s: %v\n", path, err)
 	}
 }
