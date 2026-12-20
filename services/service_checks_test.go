@@ -197,3 +197,41 @@ func TestAgentReportsOSFamily(t *testing.T) {
 		t.Fatalf("getOSFamily() = %q, want %q", got, runtime.GOOS)
 	}
 }
+
+func TestServiceCheckIntervalAndForceScheduling(t *testing.T) {
+	serviceCheckRuntime.Lock()
+	serviceCheckRuntime.lastRun = map[int]time.Time{}
+	serviceCheckRuntime.lastForce = map[int]int64{}
+	serviceCheckRuntime.Unlock()
+	defer func() {
+		storeServiceCheckConfigs(nil)
+		serviceCheckRuntime.Lock()
+		serviceCheckRuntime.lastRun = map[int]time.Time{}
+		serviceCheckRuntime.lastForce = map[int]int64{}
+		serviceCheckRuntime.Unlock()
+	}()
+
+	storeServiceCheckConfigs([]ServiceCheckConfig{{
+		ID: 77, Kind: "unknown", Target: "x", TimeoutSeconds: 1, IntervalSeconds: 60,
+	}})
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	if got := collectServiceCheckResultsAt(now); len(got) != 1 {
+		t.Fatalf("first run results = %d, want 1", len(got))
+	}
+	if got := collectServiceCheckResultsAt(now.Add(30 * time.Second)); len(got) != 0 {
+		t.Fatalf("results inside interval = %d, want 0", len(got))
+	}
+	if got := collectServiceCheckResultsAt(now.Add(60 * time.Second)); len(got) != 1 {
+		t.Fatalf("results at interval = %d, want 1", len(got))
+	}
+
+	configs := currentServiceCheckConfigs()
+	configs[0].RunRequestedAt = 1700000000
+	storeServiceCheckConfigs(configs)
+	if got := collectServiceCheckResultsAt(now.Add(61 * time.Second)); len(got) != 1 {
+		t.Fatalf("forced run results = %d, want 1", len(got))
+	}
+	if got := collectServiceCheckResultsAt(now.Add(62 * time.Second)); len(got) != 0 {
+		t.Fatalf("duplicate force results = %d, want 0", len(got))
+	}
+}
