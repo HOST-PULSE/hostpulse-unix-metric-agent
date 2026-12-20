@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -124,6 +125,52 @@ func TestProbeProcessUsesPgrep(t *testing.T) {
 	ok, _, _ = ProbeServiceCheck("process", "missing", time.Second)
 	if ok {
 		t.Fatal("process missing probe ok = true")
+	}
+}
+
+func TestProbeUsesBoundedOutputAndWaitDelay(t *testing.T) {
+	dir := t.TempDir()
+	writeFakeBinary(t, dir, "service", `echo inactive; sleep 2 & wait`)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	started := time.Now()
+
+	ok, _, errMsg := ProbeServiceCheck("rc", "demo", 100*time.Millisecond)
+
+	elapsed := time.Since(started)
+	if ok || !strings.Contains(errMsg, "timeout") {
+		t.Fatalf("rc probe = ok=%v err=%q, want timeout failure", ok, errMsg)
+	}
+	if elapsed > 1800*time.Millisecond {
+		t.Fatalf("rc probe took %s, want WaitDelay/bounded completion", elapsed)
+	}
+	if len(errMsg) > 500 {
+		t.Fatalf("errMsg length = %d, want bounded error", len(errMsg))
+	}
+}
+
+func TestProbeIncludesBoundedCommandOutputOnNonzero(t *testing.T) {
+	dir := t.TempDir()
+	writeFakeBinary(t, dir, "service", `echo inactive; exit 3`)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	ok, _, errMsg := ProbeServiceCheck("rc", "demo", time.Second)
+
+	if ok || !strings.Contains(errMsg, "inactive") {
+		t.Fatalf("rc probe = ok=%v err=%q, want inactive failure", ok, errMsg)
+	}
+}
+
+func TestLimitedBufferCapsOutput(t *testing.T) {
+	var buffer limitedBuffer
+	buffer.limit = 4
+
+	n, err := buffer.Write([]byte("abcdef"))
+
+	if err != nil || n != 6 {
+		t.Fatalf("Write() = %d, %v", n, err)
+	}
+	if buffer.String() != "abcd" {
+		t.Fatalf("limitedBuffer = %q, want abcd", buffer.String())
 	}
 }
 

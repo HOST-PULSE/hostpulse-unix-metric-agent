@@ -87,7 +87,6 @@ func collectAndSend(url string, token string, agentType string, agentVersion str
 	}
 
 	applyOptionalMetrics(&payload)
-	payload.ServiceChecks = collectServiceCheckResults()
 
 	fmt.Printf(" [📊 МЕТРИКИ] CPU: %.1f%% | RAM: %.1f%% | DISK: %.1f%%\n",
 		payload.CPUUsage, payload.MemUsage, payload.DiskUsage)

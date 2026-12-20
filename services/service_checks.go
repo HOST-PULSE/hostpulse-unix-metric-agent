@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 )
 
 const serviceCheckConfigPollInterval = 30 * time.Second
+const maxServiceCommandOutput = 4 * 1024
 
 type ServiceCheckConfig struct {
 	ID             int    `json:"id"`
@@ -157,11 +159,12 @@ func ProbeServiceCheck(kind, target string, timeout time.Duration) (bool, int, s
 	start := time.Now()
 
 	var err error
+	var output string
 	switch kind {
 	case "systemd":
-		err = exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", target).Run()
+		output, err = runServiceCommand(ctx, "systemctl", "is-active", "--quiet", target)
 	case "rc":
-		_, err = exec.CommandContext(ctx, "service", target, "status").CombinedOutput()
+		output, err = runServiceCommand(ctx, "service", target, "status")
 	case "tcp":
 		host, port, parseErr := parseTCPTarget(target)
 		if parseErr != nil {
@@ -176,19 +179,60 @@ func ProbeServiceCheck(kind, target string, timeout time.Duration) (bool, int, s
 			conn.Close()
 		}
 	case "process":
-		_, err = exec.CommandContext(ctx, "pgrep", "-x", target).CombinedOutput()
+		output, err = runServiceCommand(ctx, "pgrep", "-x", target)
 	default:
 		err = fmt.Errorf("unsupported service check kind %q", kind)
 	}
 
 	ms := int(time.Since(start).Milliseconds())
 	if err != nil {
+		cleanOutput := strings.Join(strings.Fields(output), " ")
 		if ctx.Err() == context.DeadlineExceeded {
-			return false, ms, fmt.Sprintf("timeout after %s", timeout)
+			message := fmt.Sprintf("timeout after %s", timeout)
+			if cleanOutput != "" {
+				message = cleanOutput + ": " + message
+			}
+			return false, ms, message
 		}
-		return false, ms, shortCommandError(err, timeout)
+		message := shortCommandError(err, timeout)
+		if cleanOutput != "" {
+			message = cleanOutput + ": " + message
+		}
+		if len(message) > 400 {
+			message = message[:400]
+		}
+		return false, ms, message
 	}
 	return true, ms, ""
+}
+
+type limitedBuffer struct {
+	bytes.Buffer
+	limit int
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if remaining := b.limit - b.Len(); remaining > 0 {
+		if len(p) > remaining {
+			b.Buffer.Write(p[:remaining])
+		} else {
+			b.Buffer.Write(p)
+		}
+	}
+	return len(p), nil
+}
+
+func runServiceCommand(ctx context.Context, name string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	var output limitedBuffer
+	output.limit = maxServiceCommandOutput
+	cmd.Stdout = &output
+	cmd.Stderr = &output
+	// A killed rc/service wrapper may leave a child holding stdout/stderr;
+	// WaitDelay closes those pipes instead of letting cmd.Wait hang.
+	cmd.WaitDelay = time.Second
+	err := cmd.Run()
+	return output.String(), err
 }
 
 func errorsIsDeadline(err error) bool {
