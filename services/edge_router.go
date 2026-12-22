@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -22,6 +23,7 @@ type EdgeRouter struct {
 	candidates    []string
 	activeHost    atomic.Value // хранит string (текущий лучший хост)
 	activeRTT     atomic.Int64 // хранит время ответа текущего узла в наносекундах
+	healthyHosts  atomic.Value // []string, узлы, успешно прошедшие последний probe
 	pingClient    *http.Client
 	baseTransport http.RoundTripper
 	probeMu       sync.Mutex
@@ -48,7 +50,7 @@ func NewEdgeRouter(rawURL string, nodeCount int, checkInterval time.Duration) *E
 
 	parsed, err := url.Parse(rawURL)
 	scheme := "https"
-	baseHost := "dev3.hostpulse.link"
+	baseHost := "hostpulse.link"
 	if err == nil && parsed.Host != "" {
 		if parsed.Scheme != "" {
 			scheme = parsed.Scheme
@@ -81,6 +83,7 @@ func NewEdgeRouter(rawURL string, nodeCount int, checkInterval time.Duration) *E
 	// По умолчанию ставим базовый хост (фолбэк, если все api1..apiN недоступны)
 	er.activeHost.Store(baseHost)
 	er.activeRTT.Store(int64(10 * time.Second))
+	er.healthyHosts.Store([]string{})
 
 	// 1. Синхронный замер при старте, чтобы первый же запрос полетел на лучший узел
 	er.probeAndSelect()
@@ -122,30 +125,82 @@ func (er *EdgeRouter) GetActiveHost() string {
 	return er.baseHost
 }
 
-// RoundTrip перехватывает любой исходящий HTTP-запрос и подменяет Host на лучший живой узел
+// RoundTrip перехватывает любой исходящий HTTP-запрос и подменяет Host на лучший живой узел.
 func (er *EdgeRouter) RoundTrip(req *http.Request) (*http.Response, error) {
-	// Клонируем запрос (требование спецификации http.RoundTripper — нельзя мутировать исходный req)
-	clonedReq := req.Clone(req.Context())
-
-	reqHost := normalizeHost(clonedReq.URL.Host, er.scheme)
-
-	// Подменяем хост только если запрос идет на наш целевой домен
-	if reqHost == er.baseHost {
-		bestHost := er.GetActiveHost()
-		clonedReq.URL.Scheme = er.scheme
-		clonedReq.URL.Host = bestHost
-		clonedReq.Host = bestHost // важно для корректного SNI / TLS и заголовка Host в Fiber
+	var body []byte
+	hasBody := req.Body != nil
+	if hasBody {
+		var err error
+		body, err = io.ReadAll(req.Body)
+		_ = req.Body.Close()
+		if err != nil {
+			return nil, err
+		}
+		req.Body = io.NopCloser(bytes.NewReader(body))
+		req.ContentLength = int64(len(body))
+		req.GetBody = func() (io.ReadCloser, error) {
+			return io.NopCloser(bytes.NewReader(body)), nil
+		}
 	}
 
-	resp, err := er.baseTransport.RoundTrip(clonedReq)
-
-	// Мгновенный Failover: если выбранный узел внезапно отвалился прямо во время рабочего запроса,
-	// запускаем внеочередную перепроверку в фоне
-	if err != nil && clonedReq.URL.Host != er.baseHost {
-		go er.probeAndSelect()
+	requestHost := normalizeHost(req.URL.Host, er.scheme)
+	if requestHost != er.baseHost {
+		return er.baseTransport.RoundTrip(req)
 	}
 
-	return resp, err
+	bestHost := er.GetActiveHost()
+	firstReq := er.requestForHost(req, bestHost, body, hasBody)
+	resp, err := er.baseTransport.RoundTrip(firstReq)
+	if !isGatewayFailure(resp, err) {
+		return resp, err
+	}
+
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	go er.probeAndSelect()
+
+	reserveHost := er.healthyReserve(bestHost)
+	if reserveHost == bestHost {
+		reserveHost = er.baseHost
+	}
+	retryReq := er.requestForHost(req, reserveHost, body, hasBody)
+	return er.baseTransport.RoundTrip(retryReq)
+}
+
+func isGatewayFailure(resp *http.Response, err error) bool {
+	if err != nil {
+		return true
+	}
+	return resp != nil && (resp.StatusCode == http.StatusBadGateway ||
+		resp.StatusCode == http.StatusServiceUnavailable ||
+		resp.StatusCode == http.StatusGatewayTimeout)
+}
+
+func (er *EdgeRouter) healthyReserve(failedHost string) string {
+	if value := er.healthyHosts.Load(); value != nil {
+		for _, host := range value.([]string) {
+			if host != "" && host != failedHost {
+				return host
+			}
+		}
+	}
+	return er.baseHost
+}
+
+func (er *EdgeRouter) requestForHost(req *http.Request, host string, body []byte, hasBody bool) *http.Request {
+	cloned := req.Clone(req.Context())
+	cloned.URL.Scheme = er.scheme
+	cloned.URL.Host = host
+	cloned.Host = host
+	if hasBody {
+		cloned.Body = io.NopCloser(bytes.NewReader(body))
+		cloned.ContentLength = int64(len(body))
+		cloned.GetBody = func() (io.ReadCloser, error) {
+			return io.NopCloser(bytes.NewReader(body)), nil
+		}
+	}
+	return cloned
 }
 
 func (er *EdgeRouter) backgroundLoop(interval time.Duration) {
@@ -215,12 +270,14 @@ func (er *EdgeRouter) probeAndSelect() {
 	var currentNewRTT time.Duration
 
 	var bestCandidate *probeResult
+	healthy := make([]string, 0, len(results))
 
 	for i := range results {
 		res := &results[i]
 		if !res.alive {
 			continue
 		}
+		healthy = append(healthy, res.host)
 		if res.host == currentHost {
 			currentAlive = true
 			currentNewRTT = res.rtt
@@ -229,6 +286,7 @@ func (er *EdgeRouter) probeAndSelect() {
 			bestCandidate = res
 		}
 	}
+	er.healthyHosts.Store(healthy)
 
 	// Если ни один из api1..apiN не ответил — откатываемся на базовый хост
 	if bestCandidate == nil {

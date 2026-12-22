@@ -61,7 +61,7 @@ func main() {
 	// 1. Читаем и нормализуем URL так же, как в AGENT_DOCKER
 	metricsURL := os.Getenv("HOSTPULSE_METRICS_URL")
 	if metricsURL == "" {
-		metricsURL = "https://zedform.kz"
+		metricsURL = "https://hostpulse.link"
 	}
 
 	metricsURL = services.MetricsEndpoint(metricsURL)
